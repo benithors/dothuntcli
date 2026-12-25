@@ -15,7 +15,6 @@ import (
 
 type Options struct {
 	Timeout time.Duration
-	Verbose bool
 
 	// Safety valves for WHOIS servers.
 	MaxConcurrentPerServer int
@@ -134,22 +133,25 @@ func (c *Client) serverForTLD(ctx context.Context, tld string) (string, error) {
 		return "", err
 	}
 
+	server, err := referralServer(body, tld)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	c.tldToServer[tld] = server
+	c.mu.Unlock()
+	return server, nil
+}
+
+func referralServer(body, tld string) (string, error) {
 	sc := bufio.NewScanner(strings.NewReader(body))
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
+		key, value, ok := strings.Cut(strings.TrimSpace(sc.Text()), ":")
+		if !ok || !strings.EqualFold(key, "whois") {
 			continue
 		}
-		// Example: "whois: whois.verisign-grs.com"
-		if strings.HasPrefix(strings.ToLower(line), "whois:") {
-			server := strings.TrimSpace(line[len("whois:"):])
-			server = strings.Fields(server)[0]
-			if server != "" {
-				c.mu.Lock()
-				c.tldToServer[tld] = server
-				c.mu.Unlock()
-				return server, nil
-			}
+		if fields := strings.Fields(value); len(fields) > 0 {
+			return fields[0], nil
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -178,9 +180,6 @@ func (c *Client) query(ctx context.Context, server, q string) (string, error) {
 		attempts = 1
 	}
 	backoff := c.opts.Backoff
-	if backoff <= 0 {
-		backoff = 250 * time.Millisecond
-	}
 
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
@@ -196,7 +195,7 @@ func (c *Client) query(ctx context.Context, server, q string) (string, error) {
 		if err := sleepWithContext(ctx, backoff); err != nil {
 			return "", err
 		}
-		backoff = minDuration(backoff*2, 2*time.Second)
+		backoff = min(backoff*2, 2*time.Second)
 	}
 
 	return "", lastErr
@@ -249,6 +248,8 @@ func (c *Client) queryOnce(ctx context.Context, server, q string) (string, error
 	return string(b), nil
 }
 
+var freeStatus = regexp.MustCompile(`(?im)^[ \t]*status:[ \t]*free[ \t\r]*$`)
+
 var notFoundPatterns = []struct {
 	Needle  string
 	Pattern string
@@ -258,27 +259,23 @@ var notFoundPatterns = []struct {
 	{"no entries found", "no_entries_found"},
 	{"domain not found", "domain_not_found"},
 	{"no such domain", "no_such_domain"},
-	{"status: free", "status_free"},
 	{"not found", "not_found"},
 }
 
 func classify(domain, body string) (status string, pattern string) {
+	if freeStatus.MatchString(body) {
+		return "available", "status_free"
+	}
+	// A generic remark like "contact not found" must not override an exact record.
+	record := regexp.MustCompile(`(?im)^domain(?: name)?[ \t]*:[ \t]*` + regexp.QuoteMeta(domain) + `[ \t\r]*$`)
+	if record.MatchString(body) {
+		return "taken", record.String()
+	}
+
 	l := strings.ToLower(body)
 	for _, p := range notFoundPatterns {
 		if strings.Contains(l, p.Needle) {
 			return "available", p.Pattern
-		}
-	}
-
-	// Try to detect a record that explicitly names the domain.
-	escaped := regexp.QuoteMeta(domain)
-	for _, re := range []*regexp.Regexp{
-		regexp.MustCompile(`(?im)^domain name:\s*` + escaped + `\s*$`),
-		regexp.MustCompile(`(?im)^domain:\s*` + escaped + `\s*$`),
-		regexp.MustCompile(`(?im)^domain\s*:\s*` + escaped + `\s*$`),
-	} {
-		if re.FindStringIndex(body) != nil {
-			return "taken", re.String()
 		}
 	}
 
@@ -317,17 +314,7 @@ func sleepUntil(ctx context.Context, at time.Time) error {
 	return sleepWithContext(ctx, wait)
 }
 
-func minDuration(a, b time.Duration) time.Duration {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func isRetryable(err error) bool {
-	if err == nil {
-		return false
-	}
 	if errors.Is(err, context.Canceled) {
 		return false
 	}

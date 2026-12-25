@@ -30,8 +30,6 @@ const (
 
 type Result struct {
 	Input      string `json:"input,omitempty"`
-	Phrase     string `json:"phrase,omitempty"`
-	Score      int    `json:"score,omitempty"`
 	Domain     string `json:"domain"`
 	Label      string `json:"label,omitempty"`
 	TLD        string `json:"tld,omitempty"`
@@ -74,10 +72,7 @@ type Options struct {
 	RDAP        *rdap.Client
 	WHOIS       *whois.Client
 	NoWHOIS     bool
-	Timeout     time.Duration
 	Concurrency int
-	Verbose     bool
-	Quiet       bool
 }
 
 type Checker struct {
@@ -162,6 +157,17 @@ func (c *Checker) checkOne(ctx context.Context, input string) Result {
 		r.Input = ""
 	}
 
+	known := func(status, confidence, reason string) Result {
+		r.Status = Status(status)
+		r.Registered = boolPtr(r.Status == StatusTaken)
+		r.Confidence = confidence
+		r.Detail = reason
+		r.Error = ""
+		r.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		r.DurationMs = time.Since(start).Milliseconds()
+		return r
+	}
+
 	if c.opts.RDAP != nil {
 		ev := c.opts.RDAP.LookupDomain(ctx, ascii)
 		r.Method = MethodRDAP
@@ -169,36 +175,12 @@ func (c *Checker) checkOne(ctx context.Context, input string) Result {
 		r.RDAPReason = ev.Reason
 		if ev.Err != nil {
 			r.RDAPError = ev.Err.Error()
-			if r.Error == "" {
-				r.Error = r.RDAPError
-			}
+			r.Error = r.RDAPError
 		}
 		r.RDAPURL = ev.URL
 		r.RDAPCode = ev.HTTPStatus
-		if ev.Status == "available" {
-			r.Status = StatusAvailable
-			r.Registered = boolPtr(false)
-			r.Method = MethodRDAP
-			r.Confidence = ev.Confidence
-			r.Detail = ev.Reason
-			r.Error = ""
-			r.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			r.DurationMs = time.Since(start).Milliseconds()
-			return r
-		}
-		if ev.Status == "taken" {
-			r.Status = StatusTaken
-			r.Registered = boolPtr(true)
-			r.Method = MethodRDAP
-			r.Confidence = ev.Confidence
-			r.Detail = ev.Reason
-			r.Error = ""
-			r.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			r.DurationMs = time.Since(start).Milliseconds()
-			return r
-		}
-		if r.Detail == "" && ev.Reason != "" {
-			r.Detail = ev.Reason
+		if ev.Status == "available" || ev.Status == "taken" {
+			return known(ev.Status, ev.Confidence, ev.Reason)
 		}
 	}
 
@@ -213,45 +195,20 @@ func (c *Checker) checkOne(ctx context.Context, input string) Result {
 		}
 		r.WHOISServer = ev.Server
 		r.WHOISPattern = ev.Pattern
-		if ev.Status == "available" {
-			r.Status = StatusAvailable
-			r.Registered = boolPtr(false)
-			r.Method = MethodWHOIS
-			r.Confidence = ev.Confidence
-			r.Detail = ev.Reason
-			r.Error = ""
-			r.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			r.DurationMs = time.Since(start).Milliseconds()
-			return r
-		}
-		if ev.Status == "taken" {
-			r.Status = StatusTaken
-			r.Registered = boolPtr(true)
-			r.Method = MethodWHOIS
-			r.Confidence = ev.Confidence
-			r.Detail = ev.Reason
-			r.Error = ""
-			r.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			r.DurationMs = time.Since(start).Milliseconds()
-			return r
-		}
-		if r.Detail == "" && ev.Reason != "" {
-			r.Detail = ev.Reason
+		if ev.Status == "available" || ev.Status == "taken" {
+			return known(ev.Status, ev.Confidence, ev.Reason)
 		}
 	}
 
-	if r.Detail == "" {
-		// Summarize the per-method reasons for a single-line human summary.
-		switch {
-		case r.RDAPReason != "" && r.WHOISReason != "":
-			r.Detail = "rdap: " + r.RDAPReason + "; whois: " + r.WHOISReason
-		case r.RDAPReason != "":
-			r.Detail = "rdap: " + r.RDAPReason
-		case r.WHOISReason != "":
-			r.Detail = "whois: " + r.WHOISReason
-		default:
-			r.Detail = "lookup unavailable"
-		}
+	switch {
+	case r.RDAPReason != "" && r.WHOISReason != "":
+		r.Detail = "rdap: " + r.RDAPReason + "; whois: " + r.WHOISReason
+	case r.RDAPReason != "":
+		r.Detail = "rdap: " + r.RDAPReason
+	case r.WHOISReason != "":
+		r.Detail = "whois: " + r.WHOISReason
+	default:
+		r.Detail = "lookup unavailable"
 	}
 
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)

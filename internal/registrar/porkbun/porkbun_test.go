@@ -15,18 +15,22 @@ func TestClient_CheckDomain_Success(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			t.Fatalf("method=%q, want POST", r.Method)
+			t.Errorf("method=%q, want POST", r.Method)
+			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/domain/checkDomain/") {
-			t.Fatalf("path=%q, want /domain/checkDomain/...", r.URL.Path)
+			t.Errorf("path=%q, want /domain/checkDomain/...", r.URL.Path)
+			return
 		}
 
 		var body map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
+			t.Errorf("decode body: %v", err)
+			return
 		}
 		if body["apikey"] != "k" || body["secretapikey"] != "s" {
-			t.Fatalf("bad keys in body: %#v", body)
+			t.Errorf("bad keys in body: %#v", body)
+			return
 		}
 
 		w.Header().Set("content-type", "application/json")

@@ -21,7 +21,6 @@ type Options struct {
 	CacheDir     string
 	CacheTTL     time.Duration
 	Timeout      time.Duration
-	Verbose      bool
 }
 
 type Client struct {

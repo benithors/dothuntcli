@@ -15,9 +15,6 @@ func enrichWithRegistrar(ctx context.Context, reg registrar.Client, concurrency 
 	if concurrency <= 0 {
 		concurrency = 4
 	}
-	if shouldCheck == nil {
-		shouldCheck = func(r availability.Result) bool { return true }
-	}
 
 	type job struct {
 		idx    int
@@ -27,13 +24,8 @@ func enrichWithRegistrar(ctx context.Context, reg registrar.Client, concurrency 
 	jobs := make(chan job)
 	var wg sync.WaitGroup
 
-	workers := concurrency
-	if workers < 1 {
-		workers = 1
-	}
-
-	wg.Add(workers)
-	for i := 0; i < workers; i++ {
+	wg.Add(concurrency)
+	for i := 0; i < concurrency; i++ {
 		go func() {
 			defer wg.Done()
 			for j := range jobs {

@@ -38,9 +38,43 @@ dothuntcli --format json --registrar none check example.com
 				}
 			}
 
-			results := cfg.checker.CheckDomains(cmd.Context(), inputDomains)
+			onlyVal := strings.ToLower(strings.TrimSpace(only))
+			if onlyVal == "" {
+				onlyVal = "all"
+			}
+			if availableOnly {
+				onlyVal = "available"
+			}
+			switch onlyVal {
+			case "all", "available", "taken", "unknown":
+			case "buyable":
+				if cfg.registrar == nil {
+					return &cliError{Code: 2, Err: fmt.Errorf("--only buyable requires --registrar (or PORKBUN_API_KEY/PORKBUN_SECRET_API_KEY)"), ShowUsage: true, Cmd: cmd}
+				}
+			default:
+				return &cliError{Code: 2, Err: fmt.Errorf("invalid --only %q (use all|available|taken|unknown|buyable)", only), ShowUsage: true, Cmd: cmd}
+			}
 
-			enrichWithRegistrar(cmd.Context(), cfg.registrar, cfg.RegistrarConcurrency, results, func(r availability.Result) bool {
+			sortVal := strings.ToLower(strings.TrimSpace(sortBy))
+			if sortVal == "" {
+				sortVal = "input"
+			}
+			switch sortVal {
+			case "input", "domain", "status", "length":
+			default:
+				return &cliError{Code: 2, Err: fmt.Errorf("invalid --sort %q (use input|domain|status|length)", sortBy), ShowUsage: true, Cmd: cmd}
+			}
+			ctx := cmd.Context()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
+			results := cfg.checker.CheckDomains(ctx, inputDomains)
+
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			enrichWithRegistrar(ctx, cfg.registrar, cfg.RegistrarConcurrency, results, func(r availability.Result) bool {
 				return r.Status == availability.StatusAvailable || r.Status == availability.StatusUnknown
 			})
 
@@ -54,56 +88,19 @@ dothuntcli --format json --registrar none check example.com
 				}
 			}
 
-			onlyVal := strings.ToLower(strings.TrimSpace(only))
-			if onlyVal == "" {
-				onlyVal = "all"
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			if availableOnly {
-				onlyVal = "available"
-			}
-			switch onlyVal {
-			case "all":
-			case "available", "taken", "unknown":
-			case "buyable":
-				if cfg.registrar == nil {
-					return &cliError{Code: 2, Err: fmt.Errorf("--only buyable requires --registrar (or PORKBUN_API_KEY/PORKBUN_SECRET_API_KEY)"), ShowUsage: true, Cmd: cmd}
-				}
-			default:
-				return &cliError{Code: 2, Err: fmt.Errorf("invalid --only %q (use all|available|taken|unknown|buyable)", only), ShowUsage: true, Cmd: cmd}
-			}
-
 			if onlyVal != "all" {
 				filtered := results[:0]
 				for _, r := range results {
-					switch onlyVal {
-					case "available":
-						if r.Status == availability.StatusAvailable {
-							filtered = append(filtered, r)
-						}
-					case "taken":
-						if r.Status == availability.StatusTaken {
-							filtered = append(filtered, r)
-						}
-					case "unknown":
-						if r.Status == availability.StatusUnknown {
-							filtered = append(filtered, r)
-						}
-					case "buyable":
-						if r.Buyable != nil && *r.Buyable {
-							filtered = append(filtered, r)
-						}
+					if string(r.Status) == onlyVal || (onlyVal == "buyable" && r.Buyable != nil && *r.Buyable) {
+						filtered = append(filtered, r)
 					}
 				}
 				results = filtered
 			}
-
-			sortVal := strings.ToLower(strings.TrimSpace(sortBy))
-			if sortVal == "" {
-				sortVal = "input"
-			}
 			switch sortVal {
-			case "input":
-				// Preserve input order.
 			case "domain":
 				sort.Slice(results, func(i, j int) bool { return results[i].Domain < results[j].Domain })
 			case "status":
@@ -135,12 +132,14 @@ dothuntcli --format json --registrar none check example.com
 					}
 					return results[i].Domain < results[j].Domain
 				})
-			default:
-				return &cliError{Code: 2, Err: fmt.Errorf("invalid --sort %q (use input|domain|status|length)", sortBy), ShowUsage: true, Cmd: cmd}
+
 			}
 
 			if err := writeResults(os.Stdout, cfg.outFormat, results); err != nil {
 				return &cliError{Code: 1, Err: fmt.Errorf("failed to write output: %w", err), Cmd: cmd}
+			}
+			if err := ctx.Err(); err != nil {
+				return err
 			}
 			if strictFail {
 				return &cliError{Code: 1}

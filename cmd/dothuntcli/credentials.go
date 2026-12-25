@@ -53,19 +53,13 @@ func loadPorkbunCredentials() (porkbunCredentials, error) {
 
 	path, explicit := porkbunCredentialsFilePath()
 	if path == "" {
-		if keychainErr != nil {
-			return creds, keychainErr
-		}
-		return creds, nil
+		return creds, keychainErr
 	}
 
 	fileCreds, err := readPorkbunCredentialsFile(path)
 	if err != nil {
 		if os.IsNotExist(err) && !explicit {
-			if keychainErr != nil {
-				return creds, keychainErr
-			}
-			return creds, nil
+			return creds, keychainErr
 		}
 		if os.IsNotExist(err) {
 			return creds, fmt.Errorf("Porkbun credentials file does not exist: %s", path)

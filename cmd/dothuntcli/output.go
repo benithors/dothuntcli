@@ -64,16 +64,7 @@ func writeResults(w io.Writer, format outputFormat, results []availability.Resul
 			}
 		}
 		return nil
-	case formatTable:
-		fallthrough
 	default:
-		showScore := false
-		for _, r := range results {
-			if r.Score != 0 {
-				showScore = true
-				break
-			}
-		}
 		showRegistrar := false
 		for _, r := range results {
 			if r.Buyable != nil || r.Premium != nil || r.Price != "" || r.Registrar != "" {
@@ -83,14 +74,9 @@ func writeResults(w io.Writer, format outputFormat, results []availability.Resul
 		}
 
 		tw := domain.NewTabWriter(w)
-		switch {
-		case showScore && showRegistrar:
-			fmt.Fprintln(tw, "DOMAIN\tSTATUS\tMETHOD\tCONFIDENCE\tSCORE\tBUYABLE\tPREMIUM\tPRICE\tREGISTRAR\tDETAIL")
-		case showScore:
-			fmt.Fprintln(tw, "DOMAIN\tSTATUS\tMETHOD\tCONFIDENCE\tSCORE\tDETAIL")
-		case showRegistrar:
+		if showRegistrar {
 			fmt.Fprintln(tw, "DOMAIN\tSTATUS\tMETHOD\tCONFIDENCE\tBUYABLE\tPREMIUM\tPRICE\tREGISTRAR\tDETAIL")
-		default:
+		} else {
 			fmt.Fprintln(tw, "DOMAIN\tSTATUS\tMETHOD\tCONFIDENCE\tDETAIL")
 		}
 		for _, r := range results {
@@ -130,16 +116,10 @@ func writeResults(w io.Writer, format outputFormat, results []availability.Resul
 				registrarStr = registrarStr + " (err)"
 			}
 
-			switch {
-			case showScore && showRegistrar:
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n",
-					r.Domain, r.Status, r.Method, r.Confidence, r.Score, buyableStr, premiumStr, priceStr, registrarStr, detail)
-			case showScore:
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", r.Domain, r.Status, r.Method, r.Confidence, r.Score, detail)
-			case showRegistrar:
+			if showRegistrar {
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					r.Domain, r.Status, r.Method, r.Confidence, buyableStr, premiumStr, priceStr, registrarStr, detail)
-			default:
+			} else {
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Domain, r.Status, r.Method, r.Confidence, detail)
 			}
 		}

@@ -112,9 +112,6 @@ func isValidDomainASCII(s string) bool {
 	if len(s) < 1 || len(s) > 253 {
 		return false
 	}
-	if strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") {
-		return false
-	}
 	labels := strings.Split(s, ".")
 	if len(labels) < 2 {
 		return false

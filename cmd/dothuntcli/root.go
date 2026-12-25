@@ -122,21 +122,16 @@ dothuntcli --format json --registrar none check example.com
 
 		rdapClient := rdap.NewClient(rdap.Options{
 			Timeout: cfg.Timeout,
-			Verbose: cfg.Verbose && !cfg.Quiet,
 		})
 		whoisClient := whois.NewClient(whois.Options{
 			Timeout: cfg.Timeout,
-			Verbose: cfg.Verbose && !cfg.Quiet,
 		})
 
 		cfg.checker = availability.NewChecker(availability.Options{
 			RDAP:        rdapClient,
 			WHOIS:       whoisClient,
 			NoWHOIS:     cfg.NoWHOIS,
-			Timeout:     cfg.Timeout,
 			Concurrency: max(1, cfg.Concurrency),
-			Verbose:     cfg.Verbose && !cfg.Quiet,
-			Quiet:       cfg.Quiet,
 		})
 
 		choice := strings.ToLower(strings.TrimSpace(cfg.Registrar))

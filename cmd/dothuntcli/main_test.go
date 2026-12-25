@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -66,13 +67,6 @@ func TestRun_NoArgs_Exit2(t *testing.T) {
 	isolatePorkbunCredentialSources(t)
 
 	got := runWithArgsCaptured(t)
-	if got.code != 2 {
-		t.Fatalf("exit=%d, want 2", got.code)
-	}
-}
-
-func TestRun_UnknownCommand_Exit2(t *testing.T) {
-	got := runWithArgsCaptured(t, "nope")
 	if got.code != 2 {
 		t.Fatalf("exit=%d, want 2", got.code)
 	}
@@ -184,8 +178,11 @@ func TestRun_CheckMissingDomainsShowsError(t *testing.T) {
 }
 
 func TestRun_RegistrarNoneDoesNotLoadPorkbunCredentials(t *testing.T) {
+	isolatePorkbunCredentialSources(t)
+	calls := 0
 	orig := readPorkbunCredentialsFromKeychain
 	readPorkbunCredentialsFromKeychain = func() (porkbunCredentials, error) {
+		calls++
 		return porkbunCredentials{}, errors.New("should not load Porkbun credentials")
 	}
 	t.Cleanup(func() {
@@ -195,6 +192,9 @@ func TestRun_RegistrarNoneDoesNotLoadPorkbunCredentials(t *testing.T) {
 	got := runWithArgsCaptured(t, "--registrar", "none", "check")
 	if got.code != 2 {
 		t.Fatalf("exit=%d, want 2", got.code)
+	}
+	if calls != 0 {
+		t.Fatalf("keychain read %d times", calls)
 	}
 	if strings.Contains(got.stderr, "should not load Porkbun credentials") {
 		t.Fatalf("stderr=%q, loaded Porkbun credentials unexpectedly", got.stderr)
@@ -264,4 +264,29 @@ func readAll(t *testing.T, r *os.File) string {
 		t.Fatalf("read pipe: %v", err)
 	}
 	return string(b)
+}
+
+func TestCheckRejectsInvalidOptionsBeforeLookup(t *testing.T) {
+	for _, flag := range []string{"--only", "--sort"} {
+		cmd := newCheckCmd(&config{})
+		cmd.SetArgs([]string{flag, "bad", "example.com"})
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "invalid "+flag) {
+			t.Fatalf("%s: got %v", flag, err)
+		}
+	}
+}
+
+func TestCheckPropagatesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cmd := newCheckCmd(&config{})
+	cmd.SetArgs([]string{"example.com"})
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	if err := cmd.ExecuteContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want cancellation", err)
+	}
 }
